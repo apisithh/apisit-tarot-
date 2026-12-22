@@ -1,6 +1,6 @@
--- Fruit Quiz (Solar2D) : โหลดรูปและข้อความจาก GitHub
+-- Tarot Match (Solar2D) : โหลดรูปและข้อความจาก GitHub
 
-local BASE = "https://raw.githubusercontent.com/apisithh/apisit-tarot-/main/fruit/"
+local BASE = "https://raw.githubusercontent.com/apisithh/apisit-tarot-/main/"
 local TOTAL = 10   -- ใช้ไฟล์ 1.jpg/1.txt ถึง 10.jpg/10.txt
 local W, H, CX = display.contentWidth, display.contentHeight, display.contentCenterX
 local TMP = system.TemporaryDirectory
@@ -9,7 +9,7 @@ local texts, ready, done, failed = {}, {}, 0, 0
 local screen, status
 local flipSound = audio.loadSound("flip.wav")
 local winSound = audio.loadSound("win.wav")
-local showMenu, showQuestion, showResult, loadAll
+local showMenu, showGame, showWin, loadAll
 math.randomseed(os.time())
 
 local bg = display.newRect(CX, display.contentCenterY, W, H + 100)
@@ -39,77 +39,86 @@ local function button(text, y, action)
   end)
 end
 
-local order, q, score = {}, 1, 0
-
-local function name(i) return texts[i]:match("[^\r\n]+") end
-
-local function picture(i, y, size)
-  local img = display.newImageRect(screen, i .. ".jpg", TMP, size, size)
-  img.x, img.y = CX, y
-  return img
-end
-
-local function start()
-  q, score = 1, 0
-  for i = 1, TOTAL do order[i] = i end
-  for i = TOTAL, 2, -1 do
-    local j = math.random(i)
-    order[i], order[j] = order[j], order[i]
-  end
-  showQuestion()
-end
+local moves, pairsFound, startTime, seconds = 0, 0, 0, 0
 
 function showMenu()
   newScreen()
-  label("เกมทายผลไม้", 70, 30)
-  label("ดูรูปแล้วเลือกชื่อให้ถูก 10 ข้อ", 125, 16)
-  picture(math.random(TOTAL), 260, 180)
-  button("เริ่มเกม", 420, start)
+  label("จับคู่ไพ่ทาโร่", 90, 30)
+  label("เปิดไพ่ให้ตรงกันครบ 6 คู่\nใช้จำนวนครั้งให้น้อยที่สุด", 180, 16)
+  button("เริ่มเกม", 320, function() showGame() end)
 end
 
-function showQuestion()
+function showGame()
   newScreen()
-  local answer = order[q]
-  label("ข้อ " .. q .. "/" .. TOTAL .. "   คะแนน " .. score, 20, 17)
-  picture(answer, 145, 190)
-  local result = label("นี่คือผลไม้อะไร", 265, 15)
-  local choices, used = { answer }, { [answer] = true }
-  while #choices < 3 do
-    local c = math.random(TOTAL)
-    if not used[c] then
-      used[c] = true
-      table.insert(choices, math.random(#choices + 1), c)
-    end
+  moves, pairsFound, startTime = 0, 0, os.time()
+  local info = label("เปิดแล้ว 0 ครั้ง", 20, 17)
+  local hint = label("", 465, 14)
+  local pool, deck = {}, {}
+  for i = 1, TOTAL do pool[i] = i end
+  for n = 1, 6 do
+    local id = table.remove(pool, math.random(#pool))
+    deck[#deck + 1] = id
+    deck[#deck + 1] = id
   end
-  local answered = false
-  for k, c in ipairs(choices) do
-    button(name(c), 265 + k * 55, function()
-      if answered then return end
-      answered = true
-      if c == answer then
-        score = score + 1
-        audio.play(winSound)
-        result.text = "ถูกต้อง!\n" .. texts[answer]
-      else
-        result.text = "ผิด คำตอบคือ\n" .. texts[answer]
+  for i = #deck, 2, -1 do
+    local j = math.random(i)
+    deck[i], deck[j] = deck[j], deck[i]
+  end
+
+  local board, first, busy = screen, nil, false
+  for k, id in ipairs(deck) do
+    local x = 60 + ((k - 1) % 3) * 100
+    local y = 95 + math.floor((k - 1) / 3) * 108
+    local face = display.newImageRect(board, id .. ".jpg", TMP, 62, 102)
+    face.x, face.y, face.isVisible = x, y, false
+    local back = display.newRoundedRect(board, x, y, 62, 102, 8)
+    back:setFillColor(0.45, 0.22, 0.62)
+    back.strokeWidth = 3
+    back:setStrokeColor(1, 0.86, 0.45)
+    back:addEventListener("tap", function()
+      if busy or not back.isVisible then return true end
+      audio.play(flipSound)
+      back.isVisible, face.isVisible = false, true
+      if not first then
+        first = { id = id, face = face, back = back }
+        return true
       end
-      result.y = 275
-      result.size = 12
-      timer.performWithDelay(2200, function()
-        q = q + 1
-        if q > TOTAL then showResult() else showQuestion() end
-      end)
+      moves = moves + 1
+      info.text = "เปิดแล้ว " .. moves .. " ครั้ง"
+      local a = first
+      first = nil
+      if a.id == id then
+        pairsFound = pairsFound + 1
+        audio.play(winSound)
+        hint.text = "ได้คู่: " .. (texts[id]:match("[^\r\n]+") or "")
+        if pairsFound == 6 then
+          busy = true
+          seconds = os.time() - startTime
+          timer.performWithDelay(1200, function() showWin() end)
+        end
+      else
+        busy = true
+        timer.performWithDelay(900, function()
+          face.isVisible, a.face.isVisible = false, false
+          back.isVisible, a.back.isVisible = true, true
+          busy = false
+        end)
+      end
+      return true
     end)
   end
 end
 
-function showResult()
+function showWin()
   newScreen()
   audio.play(winSound)
-  label("จบเกม", 70, 32)
-  label("ได้ " .. score .. " จาก " .. TOTAL .. " คะแนน", 130, 20)
-  picture(order[TOTAL], 265, 180)
-  button("เล่นอีกครั้ง", 420, start)
+  label("ชนะแล้ว!", 50, 32)
+  label("เปิด " .. moves .. " ครั้ง  เวลา " .. seconds .. " วินาที", 100, 17)
+  local id = math.random(TOTAL)
+  local img = display.newImageRect(screen, id .. ".jpg", TMP, 110, 182)
+  img.x, img.y = CX, 220
+  label("ไพ่นำโชคของคุณ\n" .. texts[id], 360, 13)
+  button("เล่นอีกครั้ง", 440, function() showGame() end)
 end
 
 local function finish(ok)
